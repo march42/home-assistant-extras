@@ -219,6 +219,21 @@ Jinja function call `device_attr("sensor.aussentemperatur_dew_point","identifier
 checks for a map where **first attribute eq zha** and filters second attribute returning the first occurance
 which is most definitely the only occurance
 
+#### ZigBee via MQTT, ZigBee2MQTT
+
+Jinja function call `device_attr("climate.wohnzimmer_hkr","identifiers")` returns `{('mqtt', 'zigbee2mqtt_0xf044d3fffe5d8704')}`
+
+```yaml
+action: zha.set_zigbee_cluster_attribute
+data:
+  ieee: "{{ device_attr('climate.wohnzimmer_hkr', 'identifiers') | selectattr(0,'eq','zha') | map(attribute=1) | first }}"
+  endpoint_id: 1
+  cluster_id: 0xFC11
+  attribute: 0x600D
+  value: "{{ temperature_source_value * 100 | round(1) }}"
+enabled: false
+```
+
 #### Automation disabled after Home Asstistant startup
 
 ```yaml
@@ -274,3 +289,104 @@ If you define an selector with multiple==true and empty default the selector wil
 Make sure you check for **none** value in the script.
 
 `{{ is_device_attr("a1b2c3d4e5f6a1b2c3d4e5f6", "manufacturer", "Philips") }}`
+
+
+### filtering
+
+```jinja2
+{% set ns = namespace(attr_dict=[]) %}
+{%- set f = ((states.sensor.current_ote_energy_cost.attributes)|list)[0:24] %}
+{%- for e in f%}
+  {%- set ns.attr_dict = ns.attr_dict + [(e, state_attr('sensor.current_ote_energy_cost', e))] %}
+{%- endfor %}
+{%- set price_map = dict(ns.attr_dict) %}
+{%- set price_sort = price_map.values()|list %}
+{%- set keys_list = price_map.keys()|list %}
+{%- set ns = namespace(combo=[]) %}
+{%- for p in keys_list %}
+  {%- set p = p|int %}
+  {%- if p < 24 %}
+    {%- set ns.combo = ns.combo + [(p, ((price_sort)[p-1] + (price_sort)[p])|round(2))] %}
+  {%- else %}
+    {%- set ns.combo = ns.combo + [(24, ((price_sort)[23] + (price_sort)[0])|round(2))] %}
+  {%- endif %}{%- endfor %}
+{%- set mapper = dict(ns.combo) %}
+{%- set key = mapper.keys()|list %}
+{%- set val = mapper.values()|list %}
+{%- set val_min = mapper.values()|min %}
+{{ key[val.index(val_min)] }}
+```
+
+### action selector
+
+```
+    action_start:
+      name: (Optional) Actions On Start
+      description: Additional action(s) to run, on starting.
+      selector:
+        action: {}
+      default: []
+    action_finish:
+      name: (Optional) Actions When Finished
+      description: Additional action(s) to run, when finished.
+      selector:
+        action: {}
+      default: []
+```
+
+```
+    - conditions: # dummy
+        - "{{ action_start is not none }}"
+      sequence:
+        - alias: "Run the configured start action"
+          choose: []
+          default: !input action_start
+```
+
+```
+  - choose:
+    - conditions: # dummy
+        - "{{ action_finish is not none }}"
+      sequence:
+        - alias: "Run the configured finished action"
+          choose: []
+          default: !input action_finish
+```
+
+### convert IEEE EUI64
+
+```yaml
+"ieee_list": [66, 130, 129, 254, 255, 182, 198, 124],
+"ieee_string": ":::::::"
+```
+
+```
+eui64_address: > # convert EUI64
+  {# ieee=[66, 130, 129, 254, 255, 182, 198, 124] #}
+  {% if 8 == ieee | count %}
+    {# list of 8 byte elements #}
+    {{ "%02X:%02X:%02X:%02X:%02X:%02X:%02X:%02X"
+        | format(ieee[7],ieee[6],ieee[5],ieee[4],ieee[3],ieee[2],ieee[1],ieee[0]) }}
+  {% else %}
+    {# string of 8 hex byte elements separated with : #}
+    {{ ieee }}
+  {% endif %}
+```
+
+```
+eui64_address: > # convert EUI64
+  {# ieee=[66, 130, 129, 254, 255, 182, 198, 124] #}
+  {% if 8 == ieee | count %}
+    {# list of 8 byte elements #}
+    {% set ns = namespace(temp=[]) %}
+    {% for DEC in ieee | reverse %}
+      {% set ns.temp = ns.temp + ["%02X" | format(DEC)] %}
+    {% endfor %}
+    {{ ns.temp | list | join(':') }}
+  {% else %}
+    {# string of 8 hex byte elements separated with : #}
+    {{ ieee }}
+  {% endif %}
+```
+
+### script

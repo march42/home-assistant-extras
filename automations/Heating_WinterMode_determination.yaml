@@ -1,0 +1,67 @@
+alias: check three consecutive day temperature minimum
+description: >
+  Daily check at 12:00 to switch winter mode
+
+
+  After 3 consecutive days with minimum temperature below 10°C WinterMode is
+  activated.
+
+  After 3 consecutive days with minimum temperature not below 20°C WinterMode is
+  deactivated.
+triggers:
+  - trigger: time
+    at: '12:00:00'
+conditions: []
+actions:
+  - variables:
+      wintermode_entity: input_boolean.heating_wintermode
+      temperature_entity: sensor.balkon_temperatur_temperature
+  - action: recorder.get_statistics
+    data:
+      statistic_ids: '{{ temperature_entity }}'
+      period: day
+      types:
+        - min
+      start_time: '{{ now() - timedelta(days=3) }}'
+      end_time: '{{ now() }}'
+    response_variable: dictReturn
+  - variables:
+      sensor_values: |
+        {% set ns = namespace(value_list=[]) %}
+        {% for sensor_name,value_dict in dictReturn.statistics.items() %}
+          {% for value in value_dict %}
+            {% set ns.value_list = ns.value_list + [value] %}
+          {% endfor %}
+        {% endfor %}
+        {{ ns.value_list | list | map(attribute="min") | list }}
+      below_10: |
+        {{ sensor_values | select("lessthan", 10) | list }}
+      above_20: |
+        {{ sensor_values | select("greaterthan", 20) | list }}
+  - variables:
+      all_below_10: '{{ sensor_values | count == below_10 | count }}'
+      all_above_20: '{{ sensor_values | count == above_20 | count }}'
+  - choose:
+      - conditions:
+          - value_template: >-
+              {{ all_below_10 and is_state(wintermode_entity, ["off","unknown"])
+              }}
+            condition: template
+        sequence:
+          - action: homeassistant.turn_on
+            target:
+              entity_id: '{{ temperature_entity }}'
+            data: {}
+      - conditions:
+          - value_template: >-
+              {{ all_above_20 and is_state(wintermode_entity, ["on","unknown"])
+              }}
+            condition: template
+        sequence:
+          - action: homeassistant.turn_off
+            target:
+              entity_id: '{{ temperature_entity }}'
+            data: {}
+mode: single
+trace:
+  stored_traces: 30
