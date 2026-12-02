@@ -2,7 +2,7 @@ blueprint:
   name: Wake Up Light
   description: >
     **WakeUpLight**
-    **Version** 1.02-b12
+    **Version** 1.03-b13
 
     **Repository** [march42/home-assistant-extras](march42/home-assistant-extras/)
 
@@ -100,7 +100,7 @@ blueprint:
     target_kelvin:
       name: Target Light Temperature
       description: The lamp will be stepping up to this temperature level.
-      default: 5000
+      default: 4000
       selector:
         number:
           min: 2000
@@ -262,31 +262,56 @@ action:
       sequence:
         - variables:
             off_kelvin: "{{ repeat.index | multiply(step_kelvin) | int }}"
+            cur_kelvin: "{{ set_kelvin + off_kelvin }}"
             off_brightness: "{{ repeat.index | multiply(step_brightness) | int }}"
+            cur_brightness: "{{ set_brightness + off_brightness }}"
         - action: light.turn_on
           continue_on_error: true
           metadata: {}
           data:
-            color_temp_kelvin: "{{ set_kelvin + off_kelvin }}"
-            brightness: "{{ set_brightness + off_brightness }}"
+            color_temp_kelvin: "{{ cur_kelvin }}"
+            brightness: "{{ cur_brightness }}"
           entity_id: !input lights
-#        - delay: "{{ stepping_time }}"
-        - alias: "Wait, if light is changed manually"
-          wait_for_trigger:
-            - id: 'lights_changed'
-              trigger: state
-              entity_id: !input lights
-            - id: 'alarm_changed'
-              trigger: state
-              entity_id: !input alarm
-          timeout: "{{ stepping_time }}"
-          continue_on_timeout: true
-        - if:
-            - "{{ wait.trigger is not none }}"
-            #- "{{ wait.trigger is not none and wait.trigger.id == 'lights_changed' }}"
-            #- "{{ wait.trigger is not none and wait.trigger.id == 'alarm_changed' }}"
-          then:
-            - stop: "STOPP, if light or alarm being changed otherwise."
+        - variables:
+            step_waiting: "{{ stepping_time }}"
+        - repeat:
+            while: "{{ step_waiting > 0 }}"
+            sequence:
+              - alias: "check, if light or alarm was changed"
+                wait_for_trigger:
+                  - id: 'lights_off'
+                  #  trigger: light.turned_off
+                    trigger: state
+                    entity_id: !input lights
+                    to: ["off", "unavailable"]
+                  - id: 'lights_changed'
+                  #  trigger: light.brightness_changed
+                    trigger: state
+                    entity_id: !input lights
+                    attribute: "brightness"
+                    not_to: "{{ cur_brightness }}"
+                    enabled: false
+                  - id: 'alarm_changed'
+                    trigger: state
+                    entity_id: !input alarm
+                timeout: "{{ step_waiting }}"
+                continue_on_timeout: true
+              - variables:
+                  step_waiting: "{{ 0 if wait.completed else wait.remaining }}"
+                  lights_off: > # check if lights switched off
+                    {{ wait.trigger is not none and wait.trigger.id == 'lights_off' }}
+                  alarm_changed: > # check if alarm switched of or skipped
+                    {{ wait.trigger is not none and wait.trigger.id == 'alarm_changed' }}
+              - variables:
+                  lights_changed: > # changed manually, not to cur_brightness and cur_kelvin
+                    {{ wait.trigger is not none and wait.trigger.id == 'lights_changed'
+                      and (state_attr(wait.trigger.to_state,'brightness') | int(cur_brightness) >= cur_brightness + 1
+                        or state_attr(wait.trigger.to_state,'brightness') | int(cur_brightness) <= cur_brightness - 1) }}
+                continue_on_error: true
+              - if:
+                  - "{{ lights_off or alarm_changed or lights_changed }}"
+                then:
+                  - stop: "STOPP, if light or alarm being changed otherwise."
 
   - action: light.turn_on
     continue_on_error: true
