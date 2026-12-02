@@ -1,0 +1,118 @@
+alias: ZHA_RUN_for_all_devices
+description: ''
+mode: restart
+sequence:
+  - variables:
+      zha_devices: >
+        {# get all entities of integration #}
+        {% set zha_entities = integration_entities("zha")
+           | expand
+           | map(attribute="entity_id") | list %}
+        {# using for loop to walk through and build device list #}
+        {% set ns = namespace(device_list=[]) %}
+        {% for ent in zha_entities
+            if states(ent) is not in ['unknown','unavailable']
+        %}
+          {% set ns.device_list = ns.device_list + [device_id(ent)] %}
+        {% endfor %}
+        {{ ns.device_list | unique | list }}
+        {# filter for uniqueness and return as list #}
+  - repeat:
+      for_each: '{{ zha_devices }}'
+      sequence:
+        - variables:
+            ieee: >
+              {# get device IEEE EUI64 address #}
+              {{ device_attr(repeat.item,'identifiers') 
+                | selectattr(0,'eq','zha') | map(attribute=1)
+                | first }}
+        - action: zha_toolkit.binds_get
+          data:
+            ieee: '{{ ieee }}'
+          response_variable: binding_table
+          enabled: true
+          #zha_toolkit_version: 1.0.0
+          #zigpy_version: 2.4.1
+          #zigpy_rf_version: 1.2.1
+          #ieee_org: light.fensterleuchte_light
+          #ieee: 00:17:88:01:09:be:0a:ef
+          #command: binds_get
+          #command_data: null
+          #start_time: '2026-11-21T12:09:35.666811+00:00'
+          #errors: []
+          #params:
+          #  dir: 0
+          #  tries: 1
+          #  args: []
+          #  kwargs: {}
+          #  read_before_write: true
+          #  read_after_write: true
+          #replies:
+          #  - - 0
+          #    - 0
+          #    - 0
+          #    - []
+          #success: true
+          #result: {}
+        - if: # unbind if and binding exists
+            - condition: template
+              value_template: >
+                {{ binding_table is not none
+                  and binding_table.success
+                  and 0 < binding_table.result | count }}
+          then:
+            - variables:
+                bound: >
+                  {{ binding_table.result }}
+                #bound:
+                #  '0':
+                #    src: f0:44:d3:ff:fe:5d:7d:a7
+                #    src_ep: 1
+                #    cluster_id: '0x0020'
+                #    dst:
+                #      addrmode: 3
+                #      dst_ieee: 7c:c6:b6:ff:fe:81:82:42
+                #      dst_ep: 1
+                #  '1':
+                #    src: f0:44:d3:ff:fe:5d:7d:a7
+                #    src_ep: 1
+                #    cluster_id: '0x0001'
+                #    dst:
+                #      addrmode: 3
+                #      dst_ieee: 7c:c6:b6:ff:fe:81:82:42
+                #      dst_ep: 1
+                #  '2':
+                #    src: f0:44:d3:ff:fe:5d:7d:a7
+                #    src_ep: 1
+                #    cluster_id: '0x0006'
+                #    dst:
+                #      addrmode: 3
+                #      dst_ieee: 7c:c6:b6:ff:fe:81:82:42
+                #      dst_ep: 1
+                #  '3':
+                #    src: f0:44:d3:ff:fe:5d:7d:a7
+                #    src_ep: 1
+                #    cluster_id: '0xFC11'
+                #    dst:
+                #      addrmode: 3
+                #      dst_ieee: 7c:c6:b6:ff:fe:81:82:42
+                #      dst_ep: 1
+                #  '4':
+                #    src: f0:44:d3:ff:fe:5d:7d:a7
+                #    src_ep: 1
+                #    cluster_id: '0x0201'
+                #    dst:
+                #      addrmode: 3
+                #      dst_ieee: 7c:c6:b6:ff:fe:81:82:42
+                #      dst_ep: 1
+                num_binds: "{{ bound | count }}"
+            - action: zha_toolkit.binds_remove_all
+              data:
+                ieee: '{{ ieee }}'
+              response_variable: binding_removed
+              enabled: false
+            - action: zha_toolkit.unbind_coordinator
+              data:
+                ieee: '{{ ieee }}'
+              response_variable: binding_removed
+              enabled: false

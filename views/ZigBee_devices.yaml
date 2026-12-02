@@ -1,0 +1,27 @@
+views:
+  - type: sections
+    sections:
+      - type: grid
+        cards:
+          - type: markdown
+            title: paired devices
+            content: >-
+              {% set ns = namespace(device_list=[]) %}
+              {% for ent in integration_entities("zha") %}
+                {% set dev = device_id(ent) %}
+                {% set ns.device_list = ns.device_list + [dev] %}
+              {% endfor %}
+              {% set device_list = ns.device_list | unique | list %}
+              | Name | manufacturer | model | sw_version | hw_version | serial_number | identifiers |
+
+              |:--- |:--- |:--- | ---:| ---:| ---:|:---:|
+
+              {% for dev in device_list %}
+                | {{ device_name(dev) }} | {{
+                device_attr(dev, "manufacturer") }} | {{ device_attr(dev, "model")
+                }} | {{ device_attr(dev, "sw_version") }} | {{ device_attr(dev,
+                "hw_version") }} | {{ device_attr(dev, "serial_number") }} | {{
+                device_attr(dev, "identifiers") | selectattr(0,'eq','zha') |
+                map(attribute=1) | first }} |
+                
+              {% endfor %}
