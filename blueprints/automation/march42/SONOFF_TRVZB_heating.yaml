@@ -2,7 +2,7 @@ blueprint:
   name: Sonoff TRVZB Heating v2
   description: |
     **Heating Control for Sonoff TRVZB**
-    **Version** 2.03-b18
+    **Version** 2.04-b19
     **Repository** [march42/home-assistant-extras](https://github.com/march42/home-assistant-extras/)
 
     - sets target temperature according to configured settings
@@ -15,7 +15,7 @@ blueprint:
     - remote window contact sensors for open window detection
     - somebody at home detection via choosen `person`, `device_tracker` or `input_boolean`
     - transfer manually changed target temperature to the other TRVs
-    - specific functionality for Sonoff TRVZB
+    - specific functionality for Sonoff TRVZB and TRV-ZBT
       - sets external temperature from configured remote sensor
       - set min_temp and max_temp if target_temp out of range
     - manual events
@@ -105,13 +105,14 @@ blueprint:
         The changed temperature value is written to the TRVs
         `external_temperature_sensor_value` value attribute
         if the TRVs `external_temperature_sensor` setting is activated.
+        **ZigBee2MQTT**: TRVS exposing temperature_sensor_select and external_temperature_input
       input:
         temperature_source: # some thermometer reporting to Home Assistant
           name: (Optional) remote temperature sensor
           description: |
             External temperature sensor, to use for meassurement.
             If you want to use more than one sensor, create a helper to combine several sensors with arithmetic mean and use this helper as input here.
-            The target TRVZB's own temperature is not considered a valid source.
+            The target TRVZB's own temperature is not considered a reliable source.
           default:
           selector:
             entity:
@@ -125,6 +126,7 @@ blueprint:
             Temperature changes from remote sensor will be ignored, if triggered within this time period.
             This saves battery life of the TRV, by not sending changes too rapidly.
             Rapid changes of temperature, e.g. when opening window, will be missed or misinterpreted.
+            **Tipp**: Change the reporting interval of the remote sensor instead would save battery on both devices.
           default: 0
           selector:
             number:
@@ -588,42 +590,68 @@ action:
         - value_template: '{{ temperature_source is not none and trigger.entity_id is not none }}'
           condition: template
       sequence:
-        - variables:
-            source_entity: > # the triggering temperature sensor
-              {% if trigger is not none and trigger.entity_id is not none %}
-                {{ trigger.entity_id }}
-              {% else %}
-                {{ temperature_source }}
-              {% endif %}
-            target_entities: > # list of external_temperature_sensor_value entities (if enabled at TRV)
-              {% set ns = namespace(entity_list=[]) %}
-              {% for trv in input_trv %}
-                {% set dev = device_id(trv) %}
-                {% set sensor_value = (device_entities(dev) or [])
-                  | select('match', '^number\\..*_external_temperature_sensor_value$')
-                  | list | first | default('', true) %}
-                {% set sensor_active = (device_entities(dev) or [])
-                  | select('match', '^switch\\..*_external_temperature_sensor$')
-                  | list | first | default('', true) %}
-                {% if is_state(sensor_active,'on') %}
-                  {% set ns.entity_list = ns.entity_list + [sensor_value] %}
-                {% endif %}
-              {% endfor %}
-              {{ ns.entity_list }}
-            temperature_value: > # convert external temperature to degree celsius
-              {% set temperature = states(source_entity) | float %}
-              {% set unit = state_attr(source_entity, 'unit_of_measurement') | default('°C',true) %}
-              {{ ((temperature - 32) * 5 / 9 if unit == '°F'
-                  else temperature - 273.15 if unit == 'K'
-                  else temperature) | round(1) }}
         - if: # check temperature_source_deskew
             - value_template: "{{ seconds_since_last_triggered >= temperature_source_deskew * 60 }}"
               # time_since(states.sensor.wohnzimmer_klima_anzeige_temperature.last_changed)
               # sensor.last_reported | default(sensor.last_updated, true)
               condition: template
           then:
+            - variables:
+                source_entity: > # the triggering temperature sensor
+                  {% if trigger is not none and trigger.entity_id is not none %}
+                    {{ trigger.entity_id }}
+                  {% else %}
+                    {{ temperature_source }}
+                  {% endif %}
+                target_entities: > # list of external_temperature_sensor_value entities (if enabled at TRV)
+                  {% set ns = namespace(entity_list=[]) %}
+                  {% for trv in input_trv %}
+                    {% set dev = device_id(trv) %}
+                    {% set zha_sensor_active = (device_entities(dev) or [])
+                      | select('match', '^switch\\..*_external_temperature_sensor$')
+                      | list | first | default('', true) %}
+                    {% set mqtt_sensor_active = (device_entities(dev) or [])
+                      | select('match', '^select\\..*_temperature_sensor_select$')
+                      | list | first | default('', true) %}
+                    {% set aqara_sensor_active = (device_entities(dev) or [])
+                      | select('match', '^select\\..*_sensor$')
+                      | list | first | default('', true) %}
+                    {% if is_state(zha_sensor_active,'on') %}
+                      {# ZHA and activated #}
+                      {% set sensor_value = (device_entities(dev) or [])
+                        | select('match', '^number\\..*_external_temperature_sensor_value$')
+                        | list | first | default('', true) %}
+                      {% set ns.entity_list = ns.entity_list + [sensor_value] %}
+                    {% elif is_state(mqtt_sensor_active, ['remote_temperature','remote_source_offline']) %}
+                      {# Z2M and activated #}
+                      {% set sensor_value = (device_entities(dev) or [])
+                        | select('match', '^number\\..*_external_temperature_input$')
+                        | list | first | default('', true) %}
+                      {% set ns.entity_list = ns.entity_list + [sensor_value] %}
+                    {% elif is_state(aqara_sensor_active, 'external') %}
+                      {# Aqara and activated #}
+                      {% set sensor_value = (device_entities(dev) or [])
+                        | select('match', '^number\\..*_external_temperature_input$')
+                        | list | first | default('', true) %}
+                      {% set ns.entity_list = ns.entity_list + [sensor_value] %}
+                    {% elif zha_sensor_active != '' and mqtt_sensor_active != "" and aqara_sensor_active != "" %}
+                      {# ELSE: device without activation switch #}
+                      {# Shelly SBTR-001AEU #}
+                      {% set sensor_value = (device_entities(dev) or [])
+                        | select('match', '^number\\..*_external_temperature$')
+                        | list | first | default('', true) %}
+                      {% set ns.entity_list = ns.entity_list + [sensor_value] if sensor_value %}
+                    {% endif %}
+                  {% endfor %}
+                  {{ ns.entity_list }}
+                temperature_value: > # convert external temperature to degree celsius
+                  {% set temperature = states(source_entity) | float %}
+                  {% set unit = state_attr(source_entity, 'unit_of_measurement') | default('°C',true) %}
+                  {{ ((temperature - 32) * 5 / 9 if unit == '°F'
+                      else temperature - 273.15 if unit == 'K'
+                      else temperature) | round(1) }}
             - action: number.set_value # setting the entities works with multiple TRVs and maybe other devices as well
-              target:
+              target: # works with ZHA and MQTT
                 entity_id: "{{ target_entities }}"
               data:
                 value: "{{ temperature_value }}"

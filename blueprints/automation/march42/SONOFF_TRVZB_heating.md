@@ -3,6 +3,9 @@
 This blueprint is designed and developed for the Sonoff TRVZB thermostatic radiator valve.
 It should work with the Sonoff TRV-ZBT well, yet i didn't test this.
 
+The best fit is connected via ZHA.
+When connected via ZigBee2MQTT some function will not work.
+
 Starting with version 2.00 the TRV can be selected from domain climate.
 This opens the opportunity to control other TRVs as well.
 Specific Sonoff TRVZB functionality will most probably not function.
@@ -21,7 +24,7 @@ Specific Sonoff TRVZB functionality will most probably not function.
     - revert to scheduled temp, after target temp was changed manually
     - specific functionality for Sonoff TRVZB
       - sets external temperature from configured remote sensor
-      - if target_temp out of range, set min_temp and max_temp if supported
+      - if target_temp out of range, set min_temp and max_temp if supported (only via ZHA)
     - manual events
       - HEATING_RESET_TO_SCHEDULER activate scheduled temperature on the TRVs
       - HEATING_SET_ECO override TRVs target temperature to eco temp
@@ -87,8 +90,26 @@ Specific Sonoff TRVZB functionality will most probably not function.
     - select one or more TRV and configure the corresponding settings
     - save your automation, name it and assign appropriate category and area
 
+#### differences between ZHA and ZigBee2MQTT
+
+| function | ZHA | ZigBee2MQTT |
+| -------- | --- | ----------- |
+| thermostat | climate.*name*_thermostat if not main entity | climate.*name* |
+| external temp sensor | number.*name*_external_temperature_sensor_value | number.*name*_external_temperature_input |
+| external temp active | switch.*name*_external_temperature_sensor | select.*name*_temperature_sensor_select |
+| minimum selectable temperature | number.*name*_min_heat_setpoint_limit | climate.*name* state attribute min_temp |
+| maximum selectable temperature | number.*name*_max_heat_setpoint_limit | climate.*name* state attribute max_temp |
+
+Direct device access on ZHA can use `zha.set_zigbee_cluster_attribute` to write attributes
+and `zha.issue_zigbee_cluster_command` to execute command.
+On MQTT the access is done with `mqtt.publish` instead.
+
 ### Configuration settings
 
+- **Enable Home Assistant system events**
+  activate Home Assistant system events.
+  On homeassistant_shutdown it will set the TRVs to eco temperature.
+  On homeassistant_start the TRVs are set to scheduled temperature.
 
 ### Winter mode
 
@@ -146,9 +167,18 @@ and declared in the zha quirk.
 This feature was introduced with TRVZB firmware v1.3.0.
 Attributes were added to the quirk on 2025-04-30.
 
+**ZigBee2MQTT**:
+For TRVs connected to ZigBee2MQTT the 
+value attribute is named `number.*name*_external_temperature_input`
+and the activated attribute is `select.*name*_temperature_sensor_select`
+set to `remote_temperature` or `remote_source_offline` value.
+
 **Info**:
 As long as your TRV provides the attributes mentioned above
 this function should work as well.
+
+**IDEA**:
+For TRVs exposing this function on other attributes the quirks could be harmonized.
 
 #### setting external_temperature_sensor_value
 
@@ -159,6 +189,7 @@ target_entities: > # list of external_temperature_sensor_value entities (if enab
   {% set ns = namespace(entity_list=[]) %}
   {% for trv in input_trv %}
     {% set dev = device_id(trv) %}
+    {# ZHA #}
     {% set sensor_value = (device_entities(dev) or [])
       | select('match', '^number\\..*_external_temperature_sensor_value$')
       | list | first | default('', true) %}
@@ -166,6 +197,16 @@ target_entities: > # list of external_temperature_sensor_value entities (if enab
       | select('match', '^switch\\..*_external_temperature_sensor$')
       | list | first | default('', true) %}
     {% if is_state(sensor_active,'on') %}
+      {% set ns.entity_list = ns.entity_list + [sensor_value] %}
+    {% endif %}
+    {# Z2M #}
+    {% set sensor_value = (device_entities(dev) or [])
+      | select('match', '^number\\..*_external_temperature_input$')
+      | list | first | default('', true) %}
+    {% set sensor_active = (device_entities(dev) or [])
+      | select('match', '^select\\..*_temperature_sensor_select$')
+      | list | first | default('', true) %}
+    {% if is_state(sensor_active, ['remote_temperature','remote_source_offline']) %}
       {% set ns.entity_list = ns.entity_list + [sensor_value] %}
     {% endif %}
   {% endfor %}
@@ -184,6 +225,9 @@ target_entities: > # list of external_temperature_sensor_value entities (if enab
 6. if sensor_active has state on
 7. add sensor_value entity to entity_list
 8. return entity_list
+
+This is first done for ZHA connected device
+and then steps 4. to 7. are done again for the attribute names of ZigBee2MQTT devices.
 
 **IDEA**:
 Other TRVs don't have those functionality and entities.
@@ -258,6 +302,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ##### added
 
+- remote temp sensor value via ZigBee2MQTT
 - transfer target temp (v2.03)
 - Home Assistant system events (v2.02)
 - input sections structuring configuration settings (v2.01)

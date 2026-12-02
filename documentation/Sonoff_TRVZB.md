@@ -69,12 +69,14 @@ WWAH_MANUFACTURER_SPECIFIC_CLUSTER_ID = 0xFC57
 | 0x0201 | 0x0000 | Local Temperature Attribute | in 1/100th degree celsius (2140=21.40°C) |
 | 0x0201 | 0x0012 | Occupied Heating Set Point Attribute | in 1/100th degree celsius (3500=35.00°C) |
 | 0x0201 | 0x001c | System Mode Attribute | enum8 0x00=Off (Anti Freeze), 0x01=Auto (scheduler activated), 0x04=Manual or Boost or Scheduled Override Active |
-| 0x0201 | 0x0010 | Local Tempreature Calibration Attribute | int8 in 1/10th degree celsius (-2=-0.2°C) |
+| 0x0201 | 0x0010 | Local Temperature Calibration Attribute | int8 in 1/10th degree celsius (-2=-0.2°C) |
 | 0x0201 | 0x0029 | Thermostat Running State Attribute | bitmap16 0x01=Heating |
 | 0xFC11 | - | SONOFF_MANUFACTURER_SPECIFIC_CLUSTER_ID | SONOFF_MANUFACTURER_CODE 0x1217 |
-| 0xFC11 | 0x6013 | SONOFF_ADAPTIVE_MODE_ATTR_ID | enum8 0x00=Inactive (temperature accuracy configurable), 0x02=Active (Valve opening based on target temperature and temperature changes) |
 | 0xFC11 | 0x0000 | SONOFF_CHILD_LOCK_ATTR_ID | 0x00=False (TRV can be operated), 0x01=True (TRV operation blocked) |
+| 0xFC11 | 0x0010 | SONOFF_FAULT_CODE_ATTR_ID | uint32  |
 | 0xFC11 | 0x0021 | SONOFF_DISPLAY_ORIENTATION_ATTR_ID | uint8 0x00=0°, 0x02=180° |
+| 0xFC11 | 0x2000 | tamper | uint8 |
+| 0xFC11 | 0x2001 | illumination | uint8 |
 | 0xFC11 | 0x6000 | SONOFF_OPEN_WINDOW_DETECTION_ATTR_ID | 0x00=False, 0x01=True (temperature drop of >1.5°C in <4.5 minutes, target temperature 12°C) |
 | 0xFC11 | 0x6002 | SONOFF_ANTI_FREEZE_TEMPERATURE_ATTR_ID | in 1/100th degree celsius (700=7.0°C) |
 | 0xFC11 | 0x6003 | SONOFF_IDLE_STEPS_ATTR_ID | uint16 |
@@ -88,12 +90,53 @@ WWAH_MANUFACTURER_SPECIFIC_CLUSTER_ID = 0xFC57
 | 0xFC11 | 0x600B | SONOFF_VALVE_OPENING_PERCENTAGE_ATTR_ID | in percent (0x64=100=100%) |
 | 0xFC11 | 0x600C | SONOFF_VALVE_CLOSING_PERCENTAGE_ATTR_ID | in percent (0x64=100=100%) |
 | 0xFC11 | 0x600D | SONOFF_EXTERNAL_TEMP_SENSOR_VALUE_ATTR_ID | int16, in 1/100th degree celsius |
-| 0xFC11 | 0x600E | SONOFF_EXTERNAL_TEMP_SENSOR_ENABLE_ATTR_ID | uint8, 0x00=disabled, 0x01=enabled |
+| 0xFC11 | 0x600E | SONOFF_EXTERNAL_TEMP_SENSOR_SELECT_ATTR_ID | uint8, 0x00=internal, 0x01=external, 0x02=external_offline |
 | 0xFC11 | 0x6011 | SONOFF_TEMPERATURE_ACCURACY_ADJUST_ATTR_ID | doesn't want to write with firmware 1.4.4, not allowed if Adaptive Mode is activated (?=-1.0°C, ?=-0.8°C, ?=-0.6°C, ?=-0.4°C, ?=-0.2°C) |
+| 0xFC11 | 0x6013 | SONOFF_ADAPTIVE_MODE_ATTR_ID | enum8 **TRV-ZBT** 0x00=Inactive (temperature accuracy configurable), 0x02=Active (Valve opening based on target temperature and temperature changes) |
 | 0xFC11 | 0x6014 | SONOFF_TEMPORARY_ACTIVATION_MODE_ATTR_ID | 0x00=Boost (set 0x6015 activation time first), 0x01=Scheduled (set 0x6015 activation time and 0x6016 temperature first) |
 | 0xFC11 | 0x6015 | SONOFF_TEMPORARY_ACTIVATION_TIME_ATTR_ID | in seconds (900=15 minutes) |
 | 0xFC11 | 0x6016 | SONOFF_TEMPORARY_TARGET_TEMPERATURE_ATTR_ID | in 1/100th degree celsius (500=5.0°C) |
+| 0xFC11 | 0x6017 | SONOFF_SMART_TEMPERATURE_CONTROL_ATTR_ID | enum8 **TRVZB** 0x00=off, 0x02=on |
 | 0xFC57 | - | WWAH (Works With All Hubs) | WWAH_MANUFACTURER_CODE 0x1217 Amazon Lab126 |
+
+##### fault code
+
+*reported by TRV-ZBT*
+
+0: "temperature_sensor_issue_detected"
+1: "valve_adjustment_issue_detected"
+2: "battery_too_low_please_replace_the_batteries"
+3: "battery_too_low_for_firmware_upgrade"
+4: "battery_status_abnormal"
+5: "external_temperature_sensor_connection_issue"
+
+*status seen on TRVZB*
+
+0x00000201 =513
+
+```yaml
+action: zha_toolkit.attr_read
+data:
+  ieee: climate.badezimmer_hkr_thermostat
+  endpoint: 1
+  cluster: 0xFC11
+  attribute: 0x0010
+```
+
+ZCL command 0x00 read attribute
+
+##### screen direction
+
+0x00: 0° rotated *TRVZB and TRV-ZBT*
+0x01: 90° rotated *TRV-ZBT*
+0x02: 180° rotated *TRVZB and TRV-ZBT*
+0x03: 270° rotated *TRV-ZBT*
+
+##### temperature sensor select
+
+0x00: internal sensor
+0x01: external sensor
+0x02: external sensor is offline, has not reported in 120 minutes
 
 #### Factory Reset
 
@@ -122,9 +165,10 @@ WWAH_MANUFACTURER_SPECIFIC_CLUSTER_ID = 0xFC57
 
 - [added in firmware 1.2.1](https://forum.ewelink.cc/t/trvzb-firmware-changelog/74377)
 * use temperature value of external sensor instead of integrated one
-* only if attribute SONOFF_EXTERNAL_TEMP_SENSOR_ENABLE_ATTR_ID is set to true
+* only if attribute SONOFF_EXTERNAL_TEMP_SENSOR_SELECT_ATTR_ID is set to external
 * external temperature needs to be written to attribute SONOFF_EXTERNAL_TEMP_SENSOR_VALUE_ATTR_ID
 * external temperature value gets invalid (and ignored) after 120 minutes
+  changing SONOFF_EXTERNAL_TEMP_SENSOR_SELECT_ATTR_ID to external_offline
 
 ##### Temporary Schedule
 
@@ -137,7 +181,7 @@ WWAH_MANUFACTURER_SPECIFIC_CLUSTER_ID = 0xFC57
 
 - [added in firmware 1.4.0](https://forum.ewelink.cc/t/trvzb-firmware-changelog/74377)
 - sets target temperature to maximum
-- for SONOFF_TEMPORARY_ACTIVATION_TIME_ATTR_ID duration, configurable between 1 minute and 2 hours and 59 minutes
+- for SONOFF_TEMPORARY_ACTIVATION_TIME_ATTR_ID duration, configurable between 1 and 180 minutes
 - attribute SONOFF_REGULAR_HEATING_SETPOINT_ATTR_ID holds the regularly set target temperature
 
 ##### Temperature Offset
