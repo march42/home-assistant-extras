@@ -2,7 +2,7 @@ blueprint:
   name: TEST Input Selector
   description: |
     **TEST** for Input Selector
-    **Version** 1.00-b03
+    **Version** 1.00-b04
     **Repository** [march42/home-assistant-extras](https://github.com/march42/home-assistant-extras/)
 
     I created this TEST for input selector to determine when and why my
@@ -60,30 +60,7 @@ blueprint:
           filter:
             - domain:
               - binary_sensor
-      default: # if multiple==true an empty list would be necessary
-    door_sensor: # contact sensor on windows or doors
-      name: (Optional) Door sensor
-      description: |
-        Window opened sensor or group of sensors, to check.
-        If 'on' the window is considered opened and the valves will be shut off.
-      selector:
-        entity:
-          multiple: true
-          filter:
-            - domain:
-              - binary_sensor
-      default: null # if multiple==true an empty list would be necessary
-    test_sensor: # contact sensor on windows or doors
-      name: (Optional) Test sensor
-      description: |
-        Window opened sensor or group of sensors, to check.
-        If 'on' the window is considered opened and the valves will be shut off.
-      selector:
-        entity:
-          filter:
-            - domain:
-              - binary_sensor
-      default: # if multiple==false an empty variable is right
+      default: [] # if multiple==true an empty list is necessary
     persons:
       name: (optional) Persons for presence detection
       description: |
@@ -115,20 +92,45 @@ blueprint:
               - person
               - device_tracker
               - input_boolean
+      default: [] # if multiple==true an empty list is necessary
+
+    temperature: # choose temperature value
+      name: Temperature value
+      description: select either fixed value or number entity
+      selector:
+        choose:
+          choices:
+            FixedTemperature:
+              selector:
+                number:
+                  min: 5.0
+                  max: 25.0
+                  step: 0.5
+                  mode: slider
+                  unit_of_measurement: °C
+            HelperTemperature:
+              selector:
+                entity:
+                  filter:
+                    - domain:
+                      - input_number
+                  multiple: false
+      default:
+        - active_choice: FixedTemperature
+        - FixedTemperature: 21.0
+        - HelperTemperature: []
 
 trigger_variables:
   - input_trv: !input trv
   - input_window_sensor: !input window_sensor
-  - input_door_sensor: !input door_sensor
-  - input_test_sensor: !input test_sensor
   - input_persons: !input persons
   - input_presence: !input presence
+  - input_temperature: !input temperature
 
 variables:
   - trv: "{{ input_trv }}"
   - window_sensor: "{{ input_window_sensor }}"
   - door_sensor: "{{ input_door_sensor }}"
-  - test_sensor: "{{ input_test_sensor }}"
   - persons: "{{ input_persons }}"
   - presence: "{{ input_presence }}"
 
